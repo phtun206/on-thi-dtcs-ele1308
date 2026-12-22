@@ -164,6 +164,7 @@
 
   function renderPartHTML(lessonId, part, isExam = false) {
     const partKey = `${lessonId}__${part.label}`;
+    const partTrackId = `${lessonId}-${part.label}`;
     const rubricChecked = !!state.rubric[partKey];
     const showSol = state.showAllSolutions;
     return `
@@ -189,9 +190,11 @@
           }
         </div>
         <div class="part-toolbar">
+          <span class="part-voice-slot" data-pv-id="${partTrackId}" data-pv-label="${part.label}">${window.DTCS_TTS.renderPartControl(partTrackId, part.label)}</span>
           <button type="button" class="btn btn-toggle-hint">💡 Xem gợi ý</button>
           <button type="button" class="btn btn-primary btn-toggle-sol">${showSol ? "🙈 Ẩn lời giải" : "✅ Xem lời giải chi tiết"}</button>
         </div>
+        <div class="part-drawer-slot" data-pd-id="${partTrackId}" data-pd-label="${part.label}">${window.DTCS_TTS.renderPartPlayerBar(partTrackId, part.label)}</div>
         <div class="hint-box hidden"><strong>💡 Gợi ý hướng giải:</strong> ${fmt(part.hint)}</div>
         <div class="solution-box ${showSol ? "" : "hidden"}">
           ${part.steps
@@ -210,6 +213,7 @@
   }
 
   function bindPartInteractions(container) {
+    window.DTCS_TTS.bindPartControls(container);
     container.querySelectorAll(".part-card").forEach((card) => {
       const hintBtn = card.querySelector(".btn-toggle-hint");
       const solBtn = card.querySelector(".btn-toggle-sol");
@@ -387,7 +391,7 @@
         </div>
       </div>
 
-      <div id="lesson-tts-slot">${window.DTCS_TTS.renderWidget(lesson.id, lesson.voiceScript, `Nghe giảng Bài ${lesson.number}`)}</div>
+      <div id="lesson-tts-slot">${window.DTCS_TTS.renderWidget(lesson.id, lesson.voiceScript, `Nghe giảng tổng quan Bài ${lesson.number}`, [lesson.id, ...lesson.parts.map((p) => `${lesson.id}-${p.label}`)])}</div>
 
       <div class="visual-grid">
         <div class="visual-box">
@@ -428,10 +432,11 @@
     }
 
     const ttsSlot = els.content.querySelector("#lesson-tts-slot");
-    window.DTCS_TTS.bindWidget(ttsSlot, lesson.id, lesson.voiceScript);
+    const playlistIds = [lesson.id, ...lesson.parts.map((p) => `${lesson.id}-${p.label}`)];
+    window.DTCS_TTS.bindWidget(ttsSlot, lesson.id);
     ttsSlot._rerender = () => {
-      ttsSlot.innerHTML = window.DTCS_TTS.renderWidget(lesson.id, lesson.voiceScript, `Nghe giảng Bài ${lesson.number}`);
-      window.DTCS_TTS.bindWidget(ttsSlot, lesson.id, lesson.voiceScript);
+      ttsSlot.innerHTML = window.DTCS_TTS.renderWidget(lesson.id, lesson.voiceScript, `Nghe giảng tổng quan Bài ${lesson.number}`, playlistIds);
+      window.DTCS_TTS.bindWidget(ttsSlot, lesson.id);
     };
 
     bindPartInteractions(els.content);
@@ -515,7 +520,7 @@
             <button type="button" class="btn btn-success ${state.done[q.id] ? "is-done" : ""}" data-mark-exam="${q.id}">${state.done[q.id] ? "✓ Đã hoàn thành" : "○ Đánh dấu xong"}</button>
           </div>
 
-          <div class="exam-tts-slot" data-qid="${q.id}">${window.DTCS_TTS.renderWidget(q.id, q.voiceScript, `Nghe giảng Câu ${q.number}`)}</div>
+          <div class="exam-tts-slot" data-qid="${q.id}">${window.DTCS_TTS.renderWidget(q.id, q.voiceScript, `Nghe giảng tổng quan Câu ${q.number}`, [q.id, ...q.parts.map((p) => `${q.id}-${p.label}`)])}</div>
 
           <div class="visual-grid">
             <div class="visual-box">
@@ -549,10 +554,11 @@
       }
       const slot = els.content.querySelector(`.exam-tts-slot[data-qid="${q.id}"]`);
       if (slot) {
-        window.DTCS_TTS.bindWidget(slot, q.id, q.voiceScript);
+        const qPlaylist = [q.id, ...q.parts.map((p) => `${q.id}-${p.label}`)];
+        window.DTCS_TTS.bindWidget(slot, q.id);
         slot._rerender = () => {
-          slot.innerHTML = window.DTCS_TTS.renderWidget(q.id, q.voiceScript, `Nghe giảng Câu ${q.number}`);
-          window.DTCS_TTS.bindWidget(slot, q.id, q.voiceScript);
+          slot.innerHTML = window.DTCS_TTS.renderWidget(q.id, q.voiceScript, `Nghe giảng tổng quan Câu ${q.number}`, qPlaylist);
+          window.DTCS_TTS.bindWidget(slot, q.id);
         };
       }
     });
@@ -877,11 +883,22 @@
     else renderOverview();
   }
 
-  // Subscribe Voice Tutor updates so active sentence subtitle refreshes smoothly
-  window.DTCS_TTS.subscribe(() => {
+  // Subscribe Voice Tutor updates: smooth progress sync on timeupdate, full widget refresh on play/pause/track change
+  window.DTCS_TTS.subscribe((st) => {
+    if (st.kind === "time") {
+      window.DTCS_TTS.syncLiveDom(st);
+      return;
+    }
     document.querySelectorAll("#lesson-tts-slot, .exam-tts-slot, .formula-tts-slot").forEach((slot) => {
       if (typeof slot._rerender === "function") slot._rerender();
     });
+    document.querySelectorAll(".part-voice-slot").forEach((slot) => {
+      slot.innerHTML = window.DTCS_TTS.renderPartControl(slot.dataset.pvId, slot.dataset.pvLabel);
+    });
+    document.querySelectorAll(".part-drawer-slot").forEach((slot) => {
+      slot.innerHTML = window.DTCS_TTS.renderPartPlayerBar(slot.dataset.pdId, slot.dataset.pdLabel);
+    });
+    window.DTCS_TTS.bindPartControls(els.content);
   });
 
   // Global Events
